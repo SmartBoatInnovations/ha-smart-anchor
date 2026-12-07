@@ -2,6 +2,7 @@
 
 import logging
 import math
+from time import monotonic
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.components.zone import DOMAIN as ZONE_DOMAIN, ZoneStorageCollection
 from homeassistant.helpers import entity_registry as er
@@ -572,6 +573,27 @@ async def update_ha_location(hass: HomeAssistant, latitude_entity: str, longitud
         rate_limited_error_log("Invalid latitude or longitude values.")
         return
 
+    # Range checks also reject NaN and infinity.
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+        rate_limited_error_log("Latitude or longitude is non-finite or out of range.")
+        return
+
+    # Compare with the last accepted position, allowing up to 50 knots.
+    now = monotonic()
+    last_position = hass.data[DOMAIN].get("_last_good_position")
+    if last_position is not None:
+        last_latitude, last_longitude, last_time = last_position
+        elapsed = now - last_time
+        distance = calculate_zone_radius(last_latitude, last_longitude, latitude, longitude)
+        if distance > elapsed * (50 * 1852 / 3600):
+            rate_limited_error_log(
+                f"Rejected GPS position ({latitude}, {longitude}): "
+                f"jump={distance}m in {elapsed:.1f}s exceeds 50 knots."
+            )
+            return
+
+    hass.data[DOMAIN]["_last_good_position"] = (latitude, longitude, now)
+
     # Call the set_location service to update Home Assistant's location
     await hass.services.async_call('homeassistant', 'set_location', {
         'latitude': latitude,
@@ -725,6 +747,7 @@ def calculate_zone_radius(lat1, lon1, lat2, lon2):
     
     # Haversine formula
     a = math.sin(dlat / 2)**2 + math.cos(lat1_rad) * math.cos(lat2_rad) * math.sin(dlon / 2)**2
+    a = min(1.0, max(0.0, a))  # Guard against floating-point rounding.
     c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
     
     distance_meters = R * c
