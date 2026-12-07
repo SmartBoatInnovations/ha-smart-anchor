@@ -23,8 +23,6 @@ from homeassistant.exceptions import HomeAssistantError
 
 from .const import DOMAIN, ZONE_ID, HELPER_FIELD_ID, HELPER_FIELD_NAME
 
-from .device_tracker import ensure_zone_collection_loaded
-
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -73,7 +71,6 @@ async def find_zone_radius(hass: HomeAssistant):
         _LOGGER.debug(f"Zone with entity_id {zone_entity_id} not found. Using default radius")
         return default_radius
 
-    await ensure_zone_collection_loaded(hass)
        
     zone_state = hass.states.get(zone_entity_id)
     
