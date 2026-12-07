@@ -427,7 +427,6 @@ async def get_zone_coordinates(hass: HomeAssistant) -> tuple:
         _LOGGER.warning(f"In get_zone_coordinates - Zone with entity_id {zone_entity_id} not found")
         return (None, None)
 
-    await ensure_zone_collection_loaded(hass)
 
     # Get the state of the zone
     zone_state = hass.states.get(zone_entity_id)
@@ -624,10 +623,10 @@ async def setup_periodic_location_updates(hass: HomeAssistant, latitude_entity: 
     return cancel_callback
     
 
-async def ensure_zone_collection_loaded(hass: HomeAssistant):
-    if ZONE_DOMAIN not in hass.data:
-        hass.data[ZONE_DOMAIN] = ZoneStorageCollection(hass)
-        await hass.data[ZONE_DOMAIN].async_load()
+async def get_zone_collection(hass: HomeAssistant) -> ZoneStorageCollection:
+    """Return the zone storage collection on older and newer Home Assistant versions."""
+    zone_data = hass.data[ZONE_DOMAIN]
+    return getattr(zone_data, "storage_collection", zone_data)
 
 
 async def create_zone(hass: HomeAssistant, name: str, latitude: float, longitude: float, radius: float, heading=None, distance_to_bow=None):
@@ -643,7 +642,6 @@ async def create_zone(hass: HomeAssistant, name: str, latitude: float, longitude
     else:
         _LOGGER.info("No Bow position calculated.")
     
-    await ensure_zone_collection_loaded(hass)
 
     # Prepare the zone information
     zone_info = {
@@ -656,7 +654,7 @@ async def create_zone(hass: HomeAssistant, name: str, latitude: float, longitude
     }
 
     try:
-        zone_collection: ZoneStorageCollection = hass.data[ZONE_DOMAIN]
+        zone_collection = await get_zone_collection(hass)
         await zone_collection.async_create_item(zone_info)
         _LOGGER.info(f"Zone '{name}' created successfully with latitude {latitude}, longitude {longitude}, and radius {radius}.")
     except Exception as e:
@@ -673,7 +671,6 @@ async def update_zone_radius(hass: HomeAssistant, entity_id: str, new_radius: fl
         _LOGGER.debug(f"In update_zone_radius - Zone with entity_id '{entity_id}' not found")
         return
 
-    await ensure_zone_collection_loaded(hass)
     
     # If zone is passive the radius must not be changed
     zone_state = hass.states.get(entity_id)
@@ -681,7 +678,7 @@ async def update_zone_radius(hass: HomeAssistant, entity_id: str, new_radius: fl
         _LOGGER.debug("In update_zone_radius - Zone is passive not updating radius")
         return
  
-    zone_collection: ZoneStorageCollection = hass.data[ZONE_DOMAIN]
+    zone_collection = await get_zone_collection(hass)
 
     # Prepare the update info with the new radius
     zone_info = {'radius': new_radius}   
@@ -702,8 +699,7 @@ async def update_zone_passive(hass: HomeAssistant, entity_id: str):
         _LOGGER.debug(f"In update_zone_passive - Zone with entity_id '{entity_id}' not found")
         return
 
-    await ensure_zone_collection_loaded(hass)
-    zone_collection: ZoneStorageCollection = hass.data[ZONE_DOMAIN]
+    zone_collection = await get_zone_collection(hass)
 
     # Prepare the update info with the new passive state   
     zone_info = {
@@ -721,8 +717,7 @@ async def update_zone_passive(hass: HomeAssistant, entity_id: str):
 
 async def delete_zone(hass: HomeAssistant, unique_id: str):
     """Delete a zone from Home Assistant."""
-    await ensure_zone_collection_loaded(hass)
-    zone_collection: ZoneStorageCollection = hass.data[ZONE_DOMAIN]
+    zone_collection = await get_zone_collection(hass)
 
     try:
         await zone_collection.async_delete_item(unique_id)
